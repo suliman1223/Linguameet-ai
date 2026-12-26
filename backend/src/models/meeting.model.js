@@ -1,25 +1,20 @@
-const Schema = require('mongoose').Schema;
+const mongoose = require('mongoose');
+const Schema = mongoose.Schema;
 const meetingSchema = new Schema({
-    title: {
-        type: String,
-        required: true
-    },
-    description: {
+   user_id:{
+        type:String,
+        
+   },
+    meetingCode: {
         type: String,
         required: true
     },
     date: {
         type: Date,
-        required: true
+        required: true,
+        default: Date.now
     },
-    time: {
-        type: String,
-        required: true
-    },
-    participants: {
-        type: [String],
-        default: []
-    }
+    
 }, { timestamps: true });
 
 const Meeting = mongoose.model('Meeting', meetingSchema);
