@@ -1,4 +1,5 @@
-﻿import { useEffect, useRef, useState } from 'react';
+﻿import { MeetingLanguages, SpeechInput } from "../components/MeetingLanguages";
+import { useEffect, useRef, useState } from 'react';
 import Button from '@mui/material/Button';
 import TextField from '@mui/material/TextField';
 import { useLocation } from 'react-router-dom';
@@ -76,6 +77,22 @@ export default function VideoMeet() {
 
 function Meeting({ room }) {
     const sessionRef = useRef(null);
+    const prefRef = useRef({ source:'en', target:'en', cc:false, share:false, chat:false });
+    const [prefs,setPrefs] = useState(prefRef.current);
+    const [caption,setCaption] = useState(null);
+    useEffect(() => {
+        if (!caption) return;
+        const timer = setTimeout(() => setCaption(null),8000);
+        return () => clearTimeout(timer);
+    },[caption]);
+    function change(key,value) {
+        const next = {...prefRef.current,[key]:value};
+        prefRef.current = next;
+        setPrefs(next);
+        if (key === 'cc' || key === 'target') setCaption(null);
+        const socket = sessionRef.current?.socket;
+        if (socket?.connected) socket.emit('language-preferences',next);
+    }
     const [username, setUsername] = useState('');
     const [status, setStatus] = useState('idle');
     const [notice, setNotice] = useState('');
@@ -189,12 +206,13 @@ function Meeting({ room }) {
 
         socket.on('connect', () => {
             setMessages([]);
-            socket.emit('join-call', room, name);
+            socket.emit('join-call', room, name, prefRef.current);
         });
         socket.on('connect_error', () => {
             setStatus('reconnecting');
         });
         socket.on('disconnect', () => {
+            setCaption(null);
             closePeers(session);
             session.participants.clear();
             setRemoteStreams({});
@@ -277,9 +295,12 @@ function Meeting({ room }) {
                 }
             });
         });
-        socket.on('chat-message', (text, sender, senderId) => {
+        socket.on('caption', (text,sender,senderId,tag) => {
+            if (prefRef.current.cc) setCaption({text,sender:senderId === socket.id ? 'You' : sender,tag});
+        });
+        socket.on('chat-message', (text, sender, senderId, tag) => {
             setMessages((current) => [
-                ...current, { text, sender, own: senderId === socket.id }
+                ...current, { text, sender, tag, own: senderId === socket.id }
             ].slice(-100));
         });
 
@@ -288,6 +309,9 @@ function Meeting({ room }) {
 
     function leave() {
         disposeSession();
+        setCaption(null);
+        change('share',false);
+        change('chat',false);
         setStatus('idle');
         setNotice('');
         setLocalStream(null);
@@ -319,6 +343,15 @@ function Meeting({ room }) {
     return (
         <main className="meeting">
             <h1>Video meeting</h1>
+            <MeetingLanguages prefs={prefs} change={change} />
+            {status === 'connected' && prefs.share && (mediaEnabled.audio
+                ? <SpeechInput key={prefs.source} sessionRef={sessionRef} stream={localStream} source={prefs.source} />
+                : <small>Transcription paused. Microphone muted or unavailable.</small>)}
+            {prefs.cc && caption && <div role="status" style={{background:'#101929',color:'white',padding:14,
+                borderRadius:12,fontSize:'1.2rem',overflowWrap:'anywhere'}}>
+                <strong>{caption.sender}</strong> <bdi dir="auto">{caption.text}</bdi>
+                {caption.tag === 'original' && <small> (translation unavailable)</small>}
+            </div>}
             {status === 'idle' ? (
                 <form className="meeting-form" onSubmit={join}>
                     <TextField label="Username" value={username} required
@@ -359,8 +392,9 @@ function Meeting({ room }) {
                         <section className="meeting-chat" aria-label="Meeting chat">
                             <h2>Chat</h2>
                             <ol role="log" aria-label="Messages">
-                                {messages.map(({ sender, text, own }, index) => (
-                                    <li key={index}><strong>{own ? 'You' : sender}</strong> {text}</li>
+                                {messages.map(({ sender, text, own, tag }, index) => (
+                                    <li key={index}><strong>{own ? 'You' : sender}</strong> <bdi dir="auto">{text}</bdi>
+                                        {tag && <small> ({tag === 'original' ? 'translation unavailable' : tag})</small>}</li>
                                 ))}
                             </ol>
                             <form className="meeting-form" onSubmit={sendMessage}>
