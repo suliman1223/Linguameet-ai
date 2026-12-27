@@ -2,4 +2,15 @@ node_modules/
 .env
 .env.*
 !.env.example
+logs/
+*.log
+coverage/
+dist/
+build/
+.DS_Store
+Thumbs.db
+node_modules/
+.env
+.env.*
+!.env.example
 dist/
